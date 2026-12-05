@@ -18,6 +18,8 @@
 
 **2.2.1:** stores states whose attributes contain a NUL character (some Bluetooth devices put one in their name); PostgreSQL refused them before. The character is replaced by U+FFFD.
 
+**2.3.0:** follows the current Home Assistant recorder more closely. LTSS now stops at the final write stage of shutdown, so states that change while Home Assistant stops (entities going unavailable) are stored too. Attributes are encoded with Home Assistant's own JSON encoder (orjson): faster, and NaN/Infinity values are stored as null instead of the row being refused. Stored data is otherwise unchanged.
+
 
 **NOTE:** From version 2.0 LTSS requires at least Home Assistant 2023.3
 
