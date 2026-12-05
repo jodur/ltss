@@ -1,4 +1,6 @@
-**No longer maintained, see https://github.com/freol35241/ltss/issues/277**
+**Maintained fork** of [freol35241/ltss](https://github.com/freol35241/ltss), which is [no longer maintained](https://github.com/freol35241/ltss/issues/277). Kept working with current Home Assistant releases; see the changes below.
+
+**2.2.0:** works with Home Assistant 2026.12 (SQLAlchemy 2.1, issue freol35241/ltss#314), keeps retrying an unreachable database instead of dropping states, and pins its libraries to tested version ranges.
 
 
 Long time state storage (LTSS) custom component for Home Assistant
@@ -65,7 +67,24 @@ configuration.yaml
 
         db_url
         (string)(Required)
-        The URL that points to your database.
+        The URL that points to your database. A plain `postgresql://` URL is
+        connected through psycopg2; an explicit driver such as
+        `postgresql+psycopg2://` is used as given.
+
+        db_retry_wait
+        (float)(Optional)
+        Seconds between two attempts to reach the database. Defaults to 3.
+
+        db_retry_limit
+        (int)(Optional)
+        Connection attempts at startup before LTSS gives up. Defaults to `null`:
+        keep trying, without holding up Home Assistant's startup. While running,
+        LTSS always waits for an unreachable database instead of dropping states.
+
+        max_queue_size
+        (int)(Optional)
+        States held in memory while the database is unreachable. Defaults to
+        100000; newer states are dropped (and logged) once it is full.
 
         chunk_time_interval
         (int)(Optional)
