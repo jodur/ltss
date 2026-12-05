@@ -8,6 +8,10 @@
 
 **Maintained fork** of [freol35241/ltss](https://github.com/freol35241/ltss), which is [no longer maintained](https://github.com/freol35241/ltss/issues/277). Kept working with current Home Assistant releases; see the changes below.
 
+**New to TimescaleDB history in Home Assistant? Use [Scribe](https://github.com/jonathan-gtd/scribe) instead.** It is actively developed and offers more: asynchronous batched writes, compression and retention policies, hourly and daily rollups, entity/device/area context tables, a `scribe.query` action and Repairs notifications. It also ships a script to import an existing LTSS history.
+
+**This fork is for existing LTSS users:** you have been recording with LTSS for a long time and have built Grafana dashboards, SQL sensors or other integrations on the `ltss` table. Moving to Scribe means a different schema (`states_raw` + `entities` instead of one `ltss` table, no PostGIS `location` column), so every query has to be rewritten. This fork lets you keep your data and queries as they are.
+
 **Scope:** this fork keeps LTSS working when a new Home Assistant release breaks it. Feature requests and pull requests that add new options are not taken. Report breakage in the [issue tracker](https://github.com/jodur/ltss/issues).
 
 **2.2.0:** works with Home Assistant 2026.12 (SQLAlchemy 2.1, issue freol35241/ltss#314), keeps retrying an unreachable database instead of dropping states, and pins its libraries to tested version ranges.
