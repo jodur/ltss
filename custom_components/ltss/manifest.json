@@ -1,6 +1,6 @@
 {
   "domain": "ltss",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "name": "Long Time State Storage (LTSS)",
   "documentation": "https://github.com/jodur/ltss",
   "issue_tracker": "https://github.com/jodur/ltss/issues",

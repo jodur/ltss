@@ -2,6 +2,8 @@
 
 **2.2.0:** works with Home Assistant 2026.12 (SQLAlchemy 2.1, issue freol35241/ltss#314), keeps retrying an unreachable database instead of dropping states, and pins its libraries to tested version ranges.
 
+**2.2.1:** stores states whose attributes contain a NUL character (some Bluetooth devices put one in their name); PostgreSQL refused them before. The character is replaced by U+FFFD.
+
 
 Long time state storage (LTSS) custom component for Home Assistant
 ========================================

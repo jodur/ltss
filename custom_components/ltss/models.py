@@ -23,6 +23,26 @@ Base = declarative_base()
 
 _LOGGER = logging.getLogger(__name__)
 
+NULL_CHAR = "\x00"
+REPLACEMENT_CHAR = "�"
+
+
+def strip_null_chars(value):
+    """Replace NUL characters, which PostgreSQL cannot store in text or JSONB.
+
+    Walks dicts (keys and values), lists and tuples; other types, such as
+    datetimes the JSON encoder handles later, are returned unchanged.
+    Some Bluetooth devices put a NUL in their name, and with it in the
+    friendly_name attribute.
+    """
+    if isinstance(value, str):
+        return value.replace(NULL_CHAR, REPLACEMENT_CHAR) if NULL_CHAR in value else value
+    if isinstance(value, dict):
+        return {strip_null_chars(k): strip_null_chars(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(strip_null_chars(v) for v in value)
+    return value
+
 
 class LTSS(Base):  # type: ignore
     """State change history."""
@@ -49,7 +69,7 @@ class LTSS(Base):  # type: ignore
         entity_id = event.data["entity_id"]
         state = event.data.get("new_state")
 
-        attrs = dict(state.attributes)
+        attrs = strip_null_chars(dict(state.attributes))
 
         location = None
 
@@ -64,7 +84,7 @@ class LTSS(Base):  # type: ignore
         row = LTSS(
             entity_id=entity_id,
             time=event.time_fired,
-            state=state.state.replace("\x00", "\uFFFD"),
+            state=strip_null_chars(state.state),
             attributes=attrs,
             location=location,
         )
