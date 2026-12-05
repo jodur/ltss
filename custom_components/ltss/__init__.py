@@ -55,7 +55,7 @@ CONF_DB_RETRY_LIMIT = "db_retry_limit"
 CONF_MAX_QUEUE_SIZE = "max_queue_size"
 
 DEFAULT_DB_RETRY_WAIT = 3.0
-DEFAULT_MAX_QUEUE_SIZE = 100000
+DEFAULT_MAX_QUEUE_SIZE = 50000
 
 
 def force_psycopg2_driver(db_url: str) -> str:

@@ -84,7 +84,8 @@ configuration.yaml
         max_queue_size
         (int)(Optional)
         States held in memory while the database is unreachable. Defaults to
-        100000; newer states are dropped (and logged) once it is full.
+        50000 (about 100-150 MB at most); newer states are dropped (and
+        logged) once it is full.
 
         chunk_time_interval
         (int)(Optional)
