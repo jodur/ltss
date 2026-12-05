@@ -1,7 +1,5 @@
 """Models for SQLAlchemy."""
 
-import json
-from datetime import datetime
 import logging
 
 from sqlalchemy import (
@@ -16,6 +14,8 @@ from sqlalchemy.schema import Index
 from sqlalchemy.dialects.postgresql import JSONB
 from geoalchemy2 import Geometry
 from sqlalchemy.orm import column_property, declarative_base
+
+import homeassistant.util.dt as dt_util
 
 # SQLAlchemy Schema
 # pylint: disable=invalid-name
@@ -48,7 +48,7 @@ class LTSS(Base):  # type: ignore
     """State change history."""
 
     __tablename__ = "ltss"
-    time = Column(DateTime(timezone=True), default=datetime.utcnow, primary_key=True)
+    time = Column(DateTime(timezone=True), default=dt_util.utcnow, primary_key=True)
     entity_id = Column(String(255), primary_key=True)
     state = Column(String(255), index=True)
     attributes = Column(JSONB)

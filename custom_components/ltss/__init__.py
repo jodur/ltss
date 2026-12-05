@@ -24,6 +24,7 @@ from homeassistant.const import (
     CONF_ENTITIES,
     CONF_EXCLUDE,
     CONF_INCLUDE,
+    EVENT_HOMEASSISTANT_FINAL_WRITE,
     EVENT_HOMEASSISTANT_START,
     EVENT_HOMEASSISTANT_STOP,
     EVENT_STATE_CHANGED,
@@ -38,7 +39,25 @@ from homeassistant.helpers.entityfilter import (
 )
 from homeassistant.helpers.typing import ConfigType
 import homeassistant.util.dt as dt_util
-from homeassistant.helpers.json import JSONEncoder
+
+try:
+    from homeassistant.helpers.json import json_bytes_strip_null
+except ImportError:  # Home Assistant before 2023.3
+    from homeassistant.helpers.json import JSONEncoder
+
+    def _json_serializer(obj) -> str:
+        return json.dumps(obj, cls=JSONEncoder)
+
+else:
+
+    def _json_serializer(obj) -> str:
+        """Encode attributes the way the recorder does (orjson).
+
+        Faster than json.dumps, and NaN/Infinity become null instead of
+        invalid JSON that PostgreSQL refuses. SQLAlchemy needs a str.
+        """
+        return json_bytes_strip_null(obj).decode("utf-8")
+
 
 from .models import Base, LTSS
 from .migrations import check_and_migrate
@@ -225,15 +244,21 @@ class LTSS_DB(threading.Thread):
             """Post connection initialize."""
             self.async_db_ready.set_result(True)
 
-            def shutdown(event):
-                """Shut down the ltss."""
+            async def shutdown(event):
+                """Shut down the ltss at final write, like the recorder.
+
+                States that change while Home Assistant stops (entities
+                going unavailable) are still written this way.
+                """
                 self.stop_requested.set()
                 if not hass_started.done():
                     hass_started.set_result(shutdown_task)
                 self.queue.put(None)
-                self.join()
+                await self.hass.async_add_executor_job(self.join)
 
-            self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown)
+            self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_FINAL_WRITE, shutdown
+            )
 
             if self.hass.state == CoreState.running:
                 hass_started.set_result(None)
@@ -366,7 +391,7 @@ class LTSS_DB(threading.Thread):
             # Test pooled connections before use, so a database restart does
             # not cost a failed write per stale connection.
             pool_pre_ping=True,
-            json_serializer=lambda obj: json.dumps(obj, cls=JSONEncoder),
+            json_serializer=_json_serializer,
         )
 
         inspector = inspect(self.engine)
