@@ -23,7 +23,7 @@
 
 **NOTE:** From version 2.0 LTSS requires at least Home Assistant 2023.3
 
-**NOTE:** Starting 2020-09-13 attributes are stored with type JSONB instead of as a plain string, in addition a GIN index is created on this column by default. At first startup after updating of LTSS, migration of your DB happens automatically. Note that this can take a couple of minutes and HASS will not finish starting (i.e. frontend will not be available) until migration is done.
+**NOTE:** Since 2020-09-13 attributes are stored as JSONB with a GIN index. Installations still on an LTSS version from before that date should back up their database before updating.
 
 **WARNING:** I take no responsibility for any data loss that may happen as a result of this. Please make sure to backup your data before upgrading!
 
@@ -35,22 +35,20 @@ The following extensions are required for full functionality:
 * TimescaleDB
 * PostGIS
 
-LTSS automatically detects the available extensions and creates the necessary table accordingly. A PostgeSQL instance without those extensions can be used but will lack some features: efficient storing and accessing time-series data (without TimescaleDB) and directly accessing geolocation data of logged data (without PostGis).
+LTSS automatically detects the available extensions and creates the necessary table accordingly. A PostgreSQL instance without those extensions can be used but will lack some features: efficient storing and accessing time-series data (without TimescaleDB) and directly accessing geolocation data of logged data (without PostGIS).
 
 This component is not to be considered as a replacement to the recorder component in Home Assistant but rather as an alternative to the InfluxDB component for more space-efficient long time storage of specific sensor states.
 
 Nice to know:
 * Fully SQL compatible -> works with the [SQL sensor](https://www.home-assistant.io/integrations/sql/) in Home Assistant
-* Compatible with Grafana for visualization of time series:
-    * https://blog.timescale.com/blog/grafana-time-series-exploration-visualization-postgresql-8c7baa9c3bfe/
-    * https://grafana.com/docs/grafana/latest/features/datasources/postgres/
+* Compatible with Grafana for visualization of time series, through its PostgreSQL data source: https://grafana.com/docs/grafana/latest/datasources/postgres/
 
 ## Installation
 
 Precondition
-* Make sure that you PostgreSQL instance is up and running and that you have created a database, ```DB_NAME```. 
-* I recommend the following docker image (includes postgis): https://hub.docker.com/r/timescale/timescaledb-ha to get started quickly and easy.
-* If you are using an armv7-system (like raspberry pi) you can find a precompiled docker-image [here](https://hub.docker.com/repository/docker/dekiesel/timescaledb-postgis).
+* Make sure that your PostgreSQL instance is up and running and that you have created a database, ```DB_NAME```.
+* On Home Assistant OS, the [TimescaleDB app](https://github.com/expaso/hassos-addon-timescaledb) (add-on) includes TimescaleDB and PostGIS.
+* Elsewhere, the docker image https://hub.docker.com/r/timescale/timescaledb-ha (includes PostGIS) gets you started quickly.
 
 
 Manual installation:
@@ -68,7 +66,7 @@ configuration.yaml
 * Add a section to your HA configuration.yaml:
 
         ltss:
-            db_url: postgresql://USER:PASSWORD@HOST_ADRESS/DB_NAME
+            db_url: postgresql://USER:PASSWORD@HOST_ADDRESS/DB_NAME
             chunk_time_interval: 2592000000000
             include:
                 domains:
@@ -76,13 +74,13 @@ configuration.yaml
                 entities:
                 - person.john_doe
 
-**NOTE**: During the initial startup of the component, the extensions will be created on the specified database. This requires superuser priviligies on the PostgreSQL instance. Once the extensions are created, a user without superuser rights can be used! Ref: https://community.home-assistant.io/t/can-i-use-timescale-db-as-an-alternative-to-influx-db-in-homeassistant-for-grafana/120517/11
+**NOTE**: During the initial startup of the component, the extensions will be created on the specified database. This requires superuser privileges on the PostgreSQL instance. Once the extensions are created, a user without superuser rights can be used! Ref: https://community.home-assistant.io/t/can-i-use-timescale-db-as-an-alternative-to-influx-db-in-homeassistant-for-grafana/120517/11
 
 ## Configuration
 
     ltss
     (map)(Required) 
-    Enables the recorder integration. Only allowed once.
+    Enables LTSS. Only allowed once.
 
         db_url
         (string)(Required)
@@ -143,7 +141,7 @@ configuration.yaml
             Include all entities matching a listed pattern from recordings (e.g., `sensor.weather_*`).
 
 ## Details
-The states are stored in a single table ([hypertable](https://docs.timescale.com/latest/using-timescaledb/hypertables), when TimescaleDB is available) with the following layout:
+The states are stored in a single table ([hypertable](https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables), when TimescaleDB is available) with the following layout:
 
 | Column name: | time | entity_id | state | attributes | location [PostGIS-only] |
 |:---:|:---:|:---:|:---:|:---:|:-----------------------:|
@@ -152,10 +150,10 @@ The states are stored in a single table ([hypertable](https://docs.timescale.com
 | Index: | x | x | x | x |                         |
 
 ### Only available with TimescaleDB:
-[Chunk size](https://docs.timescale.com/latest/using-timescaledb/hypertables#best-practices) of the hypertable is configurable using the `chunk_time_interval` config option. It defaults to 2592000000000 microseconds (30 days).
+[Chunk size](https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables) of the hypertable is configurable using the `chunk_time_interval` config option. It defaults to 2592000000000 microseconds (30 days).
 
-### Only available with PosttGIS:
-The location column is populated for those states where ```latitude``` and ```longitude``` is part of the state attributes.
+### Only available with PostGIS:
+The location column is populated for those states where ```latitude``` and ```longitude``` are part of the state attributes. Both are then moved out of `attributes` into `location`: query them with `ST_Y(location)` (latitude) and `ST_X(location)` (longitude).
 
 ## Credits
-Big thanks to the authors of the [recorder component](https://github.com/home-assistant/home-assistant/tree/dev/homeassistant/components/recorder) for Home Assistant for a great starting point code-wise!
+Big thanks to the authors of the [recorder component](https://github.com/home-assistant/core/tree/dev/homeassistant/components/recorder) for Home Assistant for a great starting point code-wise!
