@@ -1,12 +1,19 @@
+# LTSS: Long time state storage for Home Assistant
+
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![GitHub release](https://img.shields.io/github/v/release/jodur/ltss)](https://github.com/jodur/ltss/releases/latest)
+[![License](https://img.shields.io/github/license/jodur/ltss)](LICENSE)
+
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jodur&repository=ltss&category=integration)
+
 **Maintained fork** of [freol35241/ltss](https://github.com/freol35241/ltss), which is [no longer maintained](https://github.com/freol35241/ltss/issues/277). Kept working with current Home Assistant releases; see the changes below.
+
+**Scope:** this fork keeps LTSS working when a new Home Assistant release breaks it. Feature requests and pull requests that add new options are not taken. Report breakage in the [issue tracker](https://github.com/jodur/ltss/issues).
 
 **2.2.0:** works with Home Assistant 2026.12 (SQLAlchemy 2.1, issue freol35241/ltss#314), keeps retrying an unreachable database instead of dropping states, and pins its libraries to tested version ranges.
 
 **2.2.1:** stores states whose attributes contain a NUL character (some Bluetooth devices put one in their name); PostgreSQL refused them before. The character is replaced by U+FFFD.
 
-
-Long time state storage (LTSS) custom component for Home Assistant
-========================================
 
 **NOTE:** From version 2.0 LTSS requires at least Home Assistant 2023.3
 
@@ -43,8 +50,12 @@ Precondition
 Manual installation:
 * Put the ```ltss``` folder from ```custom_components``` folder in this repo to a folder named ```custom_components``` in your HA config folder
 
-Automatic installation:
-* Just install ltss as an integration via [HACS](https://hacs.xyz/)
+Installation through HACS (Home Assistant's Marketplace):
+* Click the **Open this repository in HACS** button at the top of this page, or add `https://github.com/jodur/ltss` as a custom repository (category: Integration).
+* Install **ltss** and restart Home Assistant.
+
+Switching from the original freol35241/ltss:
+* Remove the original LTSS in HACS, then install this one as above and restart. Your table, data and `configuration.yaml` stay as they are.
 
 
 configuration.yaml
