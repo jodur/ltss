@@ -1,15 +1,16 @@
 {
   "domain": "ltss",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "name": "Long Time State Storage (LTSS)",
-  "documentation": "https://github.com/freol35241/ltss",
+  "documentation": "https://github.com/jodur/ltss",
+  "issue_tracker": "https://github.com/jodur/ltss/issues",
   "requirements": [
     "sqlalchemy>=2.0,<3.0",
-    "psycopg2-binary>=2.8,<3.0",
-    "geoalchemy2>=0.13,<1.0"
+    "psycopg2-binary>=2.9.10,<2.10",
+    "geoalchemy2>=0.16,<0.22"
   ],
   "dependencies": [],
   "codeowners": [
-    "@freol35241"
+    "@jodur"
   ]
 }

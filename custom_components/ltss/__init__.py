@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Callable
 
 import voluptuous as vol
 from sqlalchemy import exc, create_engine, inspect, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import scoped_session, sessionmaker
 
 import psycopg2
@@ -50,13 +50,45 @@ DOMAIN = "ltss"
 CONF_DB_URL = "db_url"
 CONF_CHUNK_TIME_INTERVAL = "chunk_time_interval"
 
-CONNECT_RETRY_WAIT = 3
+CONF_DB_RETRY_WAIT = "db_retry_wait"
+CONF_DB_RETRY_LIMIT = "db_retry_limit"
+CONF_MAX_QUEUE_SIZE = "max_queue_size"
+
+DEFAULT_DB_RETRY_WAIT = 3.0
+DEFAULT_MAX_QUEUE_SIZE = 50000
+
+
+def force_psycopg2_driver(db_url: str) -> str:
+    """Make a plain postgresql:// URL use the psycopg2 driver.
+
+    SQLAlchemy 2.1 (Home Assistant 2026.12) picks psycopg (v3) for a bare
+    postgresql:// URL, and that driver is not installed. An explicit driver
+    in the configured URL is left alone.
+    """
+    url = make_url(db_url)
+    if url.drivername in ("postgresql", "postgres"):
+        url = url.set(drivername="postgresql+psycopg2")
+    return url.render_as_string(hide_password=False)
+
 
 CONFIG_SCHEMA = vol.Schema(
     {
         DOMAIN: INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA.extend(
             {
                 vol.Required(CONF_DB_URL): cv.string,
+                # Seconds between two attempts to reach the database.
+                vol.Optional(
+                    CONF_DB_RETRY_WAIT, default=DEFAULT_DB_RETRY_WAIT
+                ): cv.positive_float,
+                # Connection attempts at startup; null (the default) = forever.
+                vol.Optional(CONF_DB_RETRY_LIMIT, default=None): vol.Any(
+                    None, cv.positive_int
+                ),
+                # States held in memory while the database is unreachable;
+                # newer states are dropped once it is full.
+                vol.Optional(
+                    CONF_MAX_QUEUE_SIZE, default=DEFAULT_MAX_QUEUE_SIZE
+                ): cv.positive_int,
                 vol.Optional(
                     CONF_CHUNK_TIME_INTERVAL, default=2592000000000
                 ): cv.positive_int,  # 30 days
@@ -80,10 +112,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         uri=db_url,
         chunk_time_interval=chunk_time_interval,
         entity_filter=entity_filter,
+        db_retry_wait=conf.get(CONF_DB_RETRY_WAIT),
+        db_retry_limit=conf.get(CONF_DB_RETRY_LIMIT),
+        max_queue_size=conf.get(CONF_MAX_QUEUE_SIZE),
     )
     instance.async_initialize()
     instance.start()
 
+    if instance.db_retry_limit is None:
+        # Retrying forever: do not hold up Home Assistant's startup while the
+        # database is away. States are queued from now on and written once
+        # the connection is up.
+        return True
     return await instance.async_db_ready
 
 
@@ -96,6 +136,9 @@ class LTSS_DB(threading.Thread):
         uri: str,
         chunk_time_interval: int,
         entity_filter: Callable[[str], bool],
+        db_retry_wait: float = DEFAULT_DB_RETRY_WAIT,
+        db_retry_limit: Optional[int] = 10,
+        max_queue_size: int = DEFAULT_MAX_QUEUE_SIZE,
     ) -> None:
         """Initialize the ltss."""
         threading.Thread.__init__(self, name="LTSS")
@@ -104,6 +147,11 @@ class LTSS_DB(threading.Thread):
         self.queue: Any = queue.Queue()
         self.recording_start = dt_util.utcnow()
         self.db_url = uri
+        self.db_retry_wait = db_retry_wait
+        self.db_retry_limit = db_retry_limit
+        self.max_queue_size = max_queue_size
+        self.stop_requested = threading.Event()
+        self.dropped = 0
         self.chunk_time_interval = chunk_time_interval
         self.async_db_ready = asyncio.Future()
         self.engine: Any = None
@@ -118,24 +166,40 @@ class LTSS_DB(threading.Thread):
         """Initialize the ltss."""
         self.hass.bus.async_listen(EVENT_STATE_CHANGED, self.event_listener)
 
+        @callback
+        def request_stop(event):
+            """Stop retrying a database that is down when Home Assistant stops."""
+            self.stop_requested.set()
+
+        # Registered before connecting, so a startup that is still waiting for
+        # the database does not keep Home Assistant from shutting down.
+        self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, request_stop)
+
     def run(self):
         """Start processing events to save."""
         tries = 1
         connected = False
 
-        while not connected and tries <= 10:
+        while not connected and (
+            self.db_retry_limit is None or tries <= self.db_retry_limit
+        ):
+            if self.stop_requested.is_set():
+                return
             if tries != 1:
-                time.sleep(CONNECT_RETRY_WAIT)
+                self.stop_requested.wait(self.db_retry_wait)
             try:
                 self._setup_connection()
                 connected = True
                 _LOGGER.debug("Connected to ltss database")
             except Exception as err:  # pylint: disable=broad-except
-                _LOGGER.error(
-                    "Error during connection setup: %s (retrying " "in %s seconds)",
-                    err,
-                    CONNECT_RETRY_WAIT,
-                )
+                if self._should_log_retry(tries):
+                    _LOGGER.error(
+                        "Error during connection setup (attempt %d): %s "
+                        "(retrying in %s seconds)",
+                        tries,
+                        err,
+                        self.db_retry_wait,
+                    )
                 tries += 1
 
         if not connected:
@@ -163,6 +227,7 @@ class LTSS_DB(threading.Thread):
 
             def shutdown(event):
                 """Shut down the ltss."""
+                self.stop_requested.set()
                 if not hass_started.done():
                     hass_started.set_result(shutdown_task)
                 self.queue.put(None)
@@ -198,11 +263,21 @@ class LTSS_DB(threading.Thread):
                 self.queue.task_done()
                 return
 
+            # A database that is unreachable is waited for, however long it
+            # takes: states queue up in memory (up to max_queue_size) and are
+            # written once it is back. Only shutdown ends the wait.
             tries = 1
             updated = False
-            while not updated and tries <= 10:
+            while not updated:
                 if tries != 1:
-                    time.sleep(CONNECT_RETRY_WAIT)
+                    if self.stop_requested.wait(self.db_retry_wait):
+                        _LOGGER.error(
+                            "Home Assistant is stopping while the database is "
+                            "unreachable: %d unwritten states are lost",
+                            self.queue.qsize() + 1,
+                        )
+                        self._close_connection()
+                        return
                 try:
                     with self.get_session() as session:
                         with session.begin():
@@ -218,12 +293,15 @@ class LTSS_DB(threading.Thread):
                         updated = True
 
                 except exc.OperationalError as err:
-                    _LOGGER.error(
-                        "Error in database connectivity: %s. "
-                        "(retrying in %s seconds)",
-                        err,
-                        CONNECT_RETRY_WAIT,
-                    )
+                    if self._should_log_retry(tries):
+                        _LOGGER.error(
+                            "Error in database connectivity (attempt %d, %d "
+                            "states waiting): %s (retrying in %s seconds)",
+                            tries,
+                            self.queue.qsize() + 1,
+                            err,
+                            self.db_retry_wait,
+                        )
                     tries += 1
 
                 except exc.SQLAlchemyError:
@@ -234,14 +312,20 @@ class LTSS_DB(threading.Thread):
                     updated = True
                     _LOGGER.exception("Error during saving of event: %s", event)
 
-            if not updated:
-                _LOGGER.error(
-                    "Error in database update. Could not save "
-                    "after %d tries. Giving up",
+            if tries > 1:
+                _LOGGER.warning(
+                    "Database reachable again after %d attempts; writing %d "
+                    "queued states",
                     tries,
+                    self.queue.qsize(),
                 )
 
             self.queue.task_done()
+
+    @staticmethod
+    def _should_log_retry(tries: int) -> bool:
+        """Log the first few failures, then one in every hundred."""
+        return tries <= 3 or tries % 100 == 0
 
     @callback
     def event_listener(self, event):
@@ -252,6 +336,22 @@ class LTSS_DB(threading.Thread):
 
         if entity_id is not None and state is not None and state.state != STATE_UNKNOWN:
             if self.entity_filter(entity_id):
+                if self.queue.qsize() >= self.max_queue_size:
+                    self.dropped += 1
+                    if self.dropped == 1 or self.dropped % 1000 == 0:
+                        _LOGGER.error(
+                            "LTSS queue is full (%d states): %d states dropped "
+                            "so far. Is the database reachable?",
+                            self.max_queue_size,
+                            self.dropped,
+                        )
+                    return
+                if self.dropped:
+                    _LOGGER.warning(
+                        "LTSS queue has room again; %d states were dropped",
+                        self.dropped,
+                    )
+                    self.dropped = 0
                 self.queue.put(event)
 
     def _setup_connection(self):
@@ -261,8 +361,11 @@ class LTSS_DB(threading.Thread):
             self.engine.dispose()
 
         self.engine = create_engine(
-            self.db_url,
+            force_psycopg2_driver(self.db_url),
             echo=False,
+            # Test pooled connections before use, so a database restart does
+            # not cost a failed write per stale connection.
+            pool_pre_ping=True,
             json_serializer=lambda obj: json.dumps(obj, cls=JSONEncoder),
         )
 
